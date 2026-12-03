@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    EnderLink.Terraria.exe: starts Terraria in-process (32-bit, .NET Framework 4.x, XNA) and adds EnderLink to it.
+    Built by build.ps1, which passes:
+      TerrariaDir  - folder with Terraria.exe (compile-time reference only, never copied)
+      RefDir       - folder with ReLogic.dll extracted from Terraria.exe's resources (compile-time only)
+      PayloadDir   - enderlink-bridge.exe, EOSSDK-Win64-Shipping.dll and eos.properties, embedded into the exe
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>EnderLink.Terraria</AssemblyName>
+    <RootNamespace>EnderLink</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ApplicationIcon Condition="Exists('$(TerrariaDir)\Terraria.ico')">$(TerrariaDir)\Terraria.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <XnaDir>$(WINDIR)\Microsoft.NET\assembly\GAC_32</XnaDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Terraria">
+      <HintPath>$(TerrariaDir)\Terraria.exe</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ReLogic">
+      <HintPath>$(RefDir)\ReLogic.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Xna.Framework">
+      <HintPath>$([System.IO.Directory]::GetFiles('$(XnaDir)\Microsoft.Xna.Framework', 'Microsoft.Xna.Framework.dll', SearchOption.AllDirectories)[0])</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Xna.Framework.Game">
+      <HintPath>$([System.IO.Directory]::GetFiles('$(XnaDir)\Microsoft.Xna.Framework.Game', 'Microsoft.Xna.Framework.Game.dll', SearchOption.AllDirectories)[0])</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Xna.Framework.Graphics">
+      <HintPath>$([System.IO.Directory]::GetFiles('$(XnaDir)\Microsoft.Xna.Framework.Graphics', 'Microsoft.Xna.Framework.Graphics.dll', SearchOption.AllDirectories)[0])</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(PayloadDir)\enderlink-bridge.exe" LogicalName="enderlink-bridge.exe" />
+    <EmbeddedResource Include="$(PayloadDir)\EOSSDK-Win64-Shipping.dll" LogicalName="EOSSDK-Win64-Shipping.dll" />
+    <EmbeddedResource Include="$(PayloadDir)\eos.properties" LogicalName="eos.properties" />
+  </ItemGroup>
+</Project>
