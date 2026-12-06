@@ -25,7 +25,7 @@ namespace EnderLink
     internal static class Program
     {
         // Must match native/src/version.h; the bridge reports its version and a mismatch is shown in the panel.
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
 
         [STAThread]
         private static int Main(string[] args)

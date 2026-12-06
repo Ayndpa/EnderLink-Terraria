@@ -103,7 +103,7 @@ tModLoader 是 .NET 8 / 64 位 / FNA，游戏代码基于 **Terraria 1.4.4**，�
 - **入口**：`EnderLinkMod.Load` 把 `payload/` 里的原生桥、EOS SDK 释放到 `%LOCALAPPDATA%\enderlink\tmodloader\<版本>\`，然后和原版一样 `Link.Attach()`（订阅 `Main.OnTickForThirdPartySoftwareOnly` / `OnPostDraw`）。`Unload` 时必须全部退订，否则旧程序集卸载不掉、新旧两份同时在跑。
 - **`side = Client`**：服务器不要求客户端装这个模组，客户端装着它也能进任何服务器。主持并开始游戏的服务器进程（`Main.dedServ`）里什么都不做。
 - **模组重载时保住原生桥**：加入的服务器开着别的模组时，tML 会下载、**重载所有模组（包括 EnderLink）**，期间和服务器的 TCP 连接不断开（`ModNet.NetReload`），而这条连接就走在原生桥的隧道上。所以这时（反射读 `ModNet.NetReloadActive`）`Unload` 不停原生桥，而是把它交给下一份模组：`Bridge.Stash` 用 `AppDomain.SetData` 只存框架类型（`Process`、stdin 的 `StreamWriter`、stdout 的 `StreamReader`、正在等的 `ReadLineAsync` 任务、版本、最后一条面板状态），新的一份在 `Bridge.Start` 里接手（版本不同就关掉旧的重开）。为此 stdout 改成了主线程每帧轮询一个 `ReadLineAsync`，不再有跑着我们代码的读线程（它会把旧程序集钉在内存里）。原版也用同样的读法。
-- **原版 / tML 房间分开**：模组发 `cfg flavor=tml`，原生桥的房间版本（`RoomVersion()`，大厅 `ver` 属性和隧道握手里都用它）变成 `0.1.0-tml`。两边能找到对方的房间，但会像版本不一致一样被拒绝，提示里写明对方是 tModLoader 还是原版（`Lang.VersionPair`）。
+- **原版 / tML 房间分开**：模组发 `cfg flavor=tml`，原生桥的房间版本（`RoomVersion()`，大厅 `ver` 属性和隧道握手里都用它）变成 `<版本>-tml`（如 `0.2.0-tml`）。两边能找到对方的房间，但会像版本不一致一样被拒绝，提示里写明对方是 tModLoader 还是原版（`Lang.VersionPair`）。
 - tML 的代码分析器不允许和 Terraria 类型同名的类，所以游戏侧主类叫 `Link`（原来是 `Mod`），`BridgeState.Player` 改名为 `Peer`。
 
 ## 构建

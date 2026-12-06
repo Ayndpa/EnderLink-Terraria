@@ -1,6 +1,6 @@
 displayName = EnderLink
 author = Ayndpa
-version = 0.1.0
+version = 0.2.0
 side = Client
 homepage = https://github.com/Ayndpa/EnderLink-Terraria
 buildIgnore = *.md
