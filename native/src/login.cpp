@@ -136,10 +136,12 @@ void EOS_CALL OnDeviceIdCreated(const EOS_Connect_CreateDeviceIdCallbackInfo *i)
         g_nextLogin = Now() + NextLoginRetry();
         return;
     }
+    LogFile("login: device id %s, signing in", i->ResultCode == EOS_Success ? "created" : "exists");
     StartConnectLogin();
 }
 
 void StartDeviceLogin() {
+    LogFile("login: checking the device id");
     g_loginBusy = true;
     EOS_Connect_CreateDeviceIdOptions o{};
     o.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;

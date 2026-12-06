@@ -424,6 +424,7 @@ namespace EnderLink
 
         private static void ImeGuard()
         {
+            if (!Bridge.OnWindows) return;  // imm32 / user32 (the tModLoader mod also runs on macOS)
             bool want = _panel != null && _panel.Prompting && PanelOpen && Main.instance.IsActive;
             if (want)
             {
@@ -453,7 +454,7 @@ namespace EnderLink
 
         private static void RestoreIme()
         {
-            if (!_imeOff) return;
+            if (!_imeOff || !Bridge.OnWindows) return;
             IntPtr hwnd = _imeHwnd;
             IntPtr cur = ImmGetContext(hwnd);
             if (cur != IntPtr.Zero) ImmReleaseContext(hwnd, cur);

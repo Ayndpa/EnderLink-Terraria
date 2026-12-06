@@ -102,6 +102,7 @@ void CallEvent(const char *kind, const std::string &title, const std::string &bo
 // ---------------------------------------------------------------------------------------------
 
 std::atomic<bool> g_running{false};
+std::atomic<bool> g_pumpExited{false};
 std::mutex g_mx;  // guards g_tunnels, g_worlds, host fields
 std::map<TunnelKey, std::shared_ptr<Tunnel>> g_tunnels;
 std::map<std::string, std::shared_ptr<RemoteWorld>> g_worlds;  // by code

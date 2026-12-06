@@ -3,7 +3,8 @@
 //
 //   * no launcher: tML loads us, we hook the same two Main events the vanilla build uses (Link.Attach);
 //   * the bridge, the EOS SDK and eos.properties ship inside the .tmod (payload/, filled by build.ps1) and are
-//     written to %LOCALAPPDATA%\enderlink\tmodloader\<version>\ like the vanilla exe does;
+//     written to <local app data>\enderlink\tmodloader\<version>\ like the vanilla exe does; Windows and macOS each
+//     get their own bridge and SDK (%LOCALAPPDATA% / ~/Library/Application Support);
 //   * side = Client (build.txt): only the players who use room codes need the mod; servers never ask for it.
 //
 // tML unloads and reloads every mod when a server asks for other mods, while it stays connected to that server, and
@@ -74,22 +75,33 @@ namespace EnderLink
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                       "enderlink", "tmodloader", Version);
             Directory.CreateDirectory(dir);
-            foreach (string name in new[] { "enderlink-bridge.exe", "EOSSDK-Win64-Shipping.dll" })
+            foreach (string name in NativeFiles())
             {
                 byte[] data = mod.GetFileBytes("payload/" + name) ?? throw new FileNotFoundException("missing payload/" + name);
                 string path = Path.Combine(dir, name);
-                if (File.Exists(path) && new FileInfo(path).Length == data.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(data))
-                    continue;
-                try
+                if (!(File.Exists(path) && new FileInfo(path).Length == data.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(data)))
                 {
-                    File.WriteAllBytes(path, data);
+                    try
+                    {
+                        File.WriteAllBytes(path, data);
+                    }
+                    catch (IOException) when (File.Exists(path))
+                    {
+                        // in use by a running bridge of the same version (the folder is per version): the file is fine
+                    }
                 }
-                catch (IOException) when (File.Exists(path))
-                {
-                    // in use by a running bridge of the same version (the folder is per version): the file is fine
-                }
+                if (name == Bridge.ExeName && !OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(path, (UnixFileMode)0b111_101_101);  // rwxr-xr-x
             }
             WorkDir = dir;
+        }
+
+        // The bridge and the EOS SDK for this OS. macOS: one universal (arm64 + x86_64) bridge, see native/build-mac.sh.
+        private static string[] NativeFiles()
+        {
+            if (OperatingSystem.IsWindows()) return new[] { "enderlink-bridge.exe", "EOSSDK-Win64-Shipping.dll" };
+            if (OperatingSystem.IsMacOS()) return new[] { "enderlink-bridge", "libEOSSDK-Mac-Shipping.dylib" };
+            throw new PlatformNotSupportedException("EnderLink supports Windows and macOS, not " + System.Runtime.InteropServices.RuntimeInformation.OSDescription);
         }
 
         internal static void Release()

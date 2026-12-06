@@ -2,16 +2,20 @@
 #   vanilla : out\EnderLink.Terraria.exe - the launcher + Terraria-side code, with the 64-bit EOS bridge, the EOS SDK
 #             DLL and the EOS credentials embedded
 #   tml     : out\EnderLink.tmod - the same Terraria-side code as a tModLoader mod (tml\EnderLink), carrying the same
-#             bridge, SDK and credentials; also written to tModLoader's Mods folder by tModLoader's own packer
+#             bridge, SDK and credentials, plus the macOS bridge and SDK (out\mac, built on a Mac: -MacHost); also
+#             written to tModLoader's Mods folder by tModLoader's own packer
 # Requirements: VS 2022 Build Tools (x64 C++), .NET SDK 8+, the EOS C SDK and eos.local.properties (see
 #               docs/DEVELOPMENT.md); Terraria (Steam, Windows) for vanilla, tModLoader (Steam) for tml.
 # -Target all (default) builds what it finds a game for; naming a target makes a missing game an error.
+# -MacHost user@host: build the macOS bridge over ssh (native/build-mac.sh) for the .tmod. Without it an existing
+#  out\mac build is used if it was built from the current native/src; otherwise the .tmod is Windows only.
 param(
     [ValidateSet('all', 'vanilla', 'tml')]
     [string]$Target = 'all',
     [string]$TerrariaDir = '',
     [string]$TmlDir = '',
     [string]$EosSdk = '',
+    [string]$MacHost = '',
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -137,6 +141,33 @@ if ($doTml) {
     if (Test-Path $payload) { Remove-Item -Recurse -Force $payload }
     New-Item -ItemType Directory -Force $payload | Out-Null
     Copy-Item "$tmp\payload\*" $payload
+
+    # macOS: the bridge must be built on a Mac. out\mac\source.txt records which native/src it was built from.
+    $macDir = Join-Path $outDir 'mac'
+    $srcHash = (Get-ChildItem "$root\native\src" -File | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash }) -join ''
+    $srcHash = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::ASCII.GetBytes($srcHash))) -Algorithm SHA256).Hash
+    if ($MacHost) {
+        Write-Host "building the macOS bridge on $MacHost"
+        $remote = '~/enderlink-terraria-build'
+        $sdkParent = Split-Path $EosSdk -Parent
+        $sdkName = Split-Path $EosSdk -Leaf
+        cmd /c "tar -cf - -C `"$root`" native/src native/build-mac.sh -C `"$sdkParent`" $sdkName/Include $sdkName/Bin/libEOSSDK-Mac-Shipping.dylib | ssh -o BatchMode=yes $MacHost `"rm -rf $remote && mkdir -p $remote && cd $remote && tar -xf - && sh native/build-mac.sh $sdkName`""
+        if ($LASTEXITCODE -ne 0) { throw 'macOS build failed' }
+        if (Test-Path $macDir) { Remove-Item -Recurse -Force $macDir }
+        New-Item -ItemType Directory -Force $macDir | Out-Null
+        scp -q -o BatchMode=yes "${MacHost}:$remote/out/mac/enderlink-bridge" "${MacHost}:$remote/out/mac/libEOSSDK-Mac-Shipping.dylib" "$macDir\"
+        if ($LASTEXITCODE -ne 0) { throw 'copying the macOS bridge back failed' }
+        Set-Content (Join-Path $macDir 'source.txt') $srcHash
+    }
+    $stamp = Join-Path $macDir 'source.txt'
+    if ((Test-Path $stamp) -and (Get-Content $stamp -Raw).Trim() -eq $srcHash -and (Test-Path "$macDir\enderlink-bridge") -and (Test-Path "$macDir\libEOSSDK-Mac-Shipping.dylib")) {
+        Copy-Item "$macDir\enderlink-bridge", "$macDir\libEOSSDK-Mac-Shipping.dylib" $payload
+        Write-Host 'macOS     : included'
+    } elseif (Test-Path $stamp) {
+        Write-Warning 'out\mac was built from an older native/src: the .tmod is Windows only (pass -MacHost to rebuild it)'
+    } else {
+        Write-Warning 'no macOS bridge (out\mac): the .tmod is Windows only (pass -MacHost user@mac to build it)'
+    }
 
     # tMLMod.targets compiles against tModLoader, then runs "dotnet tModLoader.dll -server -build" to pack the mod
     $log = Join-Path $tmp 'tml-build.log'

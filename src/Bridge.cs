@@ -35,10 +35,14 @@ namespace EnderLink
         public static string Version { get; private set; }  // reported by the bridge itself
         public static bool Exited { get; private set; }
 
+        // The vanilla launcher is Windows only; the tModLoader mod also runs on macOS, with a native macOS bridge.
+        internal static readonly bool OnWindows = Environment.OSVersion.Platform == PlatformID.Win32NT;
+        internal static string ExeName => OnWindows ? "enderlink-bridge.exe" : "enderlink-bridge";
+
         public static void Start(string workDir, IDictionary<string, string> cfg)
         {
             if (Adopt()) return;
-            var psi = new ProcessStartInfo(Path.Combine(workDir, "enderlink-bridge.exe"))
+            var psi = new ProcessStartInfo(Path.Combine(workDir, ExeName))
             {
                 UseShellExecute = false,
                 RedirectStandardInput = true,
@@ -194,9 +198,11 @@ namespace EnderLink
             }
         }
 
-        // ---- the bridge must not outlive the game, even if the game crashes: a job object that kills it on close
+        // ---- the bridge must not outlive the game, even if the game crashes: a job object that kills it on close.
+        // macOS has no job objects; there the bridge exits when its stdin closes, which the OS does when the game dies.
         private static void KillWithUs(Process p)
         {
+            if (!OnWindows) return;
             try
             {
                 if (_job == IntPtr.Zero)

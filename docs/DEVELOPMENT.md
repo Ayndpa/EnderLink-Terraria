@@ -105,6 +105,8 @@ tModLoader 是 .NET 8 / 64 位 / FNA，游戏代码基于 **Terraria 1.4.4**，�
 - **模组重载时保住原生桥**：加入的服务器开着别的模组时，tML 会下载、**重载所有模组（包括 EnderLink）**，期间和服务器的 TCP 连接不断开（`ModNet.NetReload`），而这条连接就走在原生桥的隧道上。所以这时（反射读 `ModNet.NetReloadActive`）`Unload` 不停原生桥，而是把它交给下一份模组：`Bridge.Stash` 用 `AppDomain.SetData` 只存框架类型（`Process`、stdin 的 `StreamWriter`、stdout 的 `StreamReader`、正在等的 `ReadLineAsync` 任务、版本、最后一条面板状态），新的一份在 `Bridge.Start` 里接手（版本不同就关掉旧的重开）。为此 stdout 改成了主线程每帧轮询一个 `ReadLineAsync`，不再有跑着我们代码的读线程（它会把旧程序集钉在内存里）。原版也用同样的读法。
 - **原版 / tML 房间分开**：模组发 `cfg flavor=tml`，原生桥的房间版本（`RoomVersion()`，大厅 `ver` 属性和隧道握手里都用它）变成 `<版本>-tml`（如 `0.2.0-tml`）。两边能找到对方的房间，但会像版本不一致一样被拒绝，提示里写明对方是 tModLoader 还是原版（`Lang.VersionPair`）。
 - tML 的代码分析器不允许和 Terraria 类型同名的类，所以游戏侧主类叫 `Link`（原来是 `Mod`），`BridgeState.Player` 改名为 `Peer`。
+- **macOS**：tML 是 .NET 8 + FNA，本身跨平台，C# 部分（IL）不用改；只有原生部分要分平台。`.tmod` 里同时带两套：`enderlink-bridge.exe` + `EOSSDK-Win64-Shipping.dll`，以及 `enderlink-bridge`（arm64 + x86_64 universal，最低 macOS 12，和 .NET 8 一致）+ `libEOSSDK-Mac-Shipping.dylib`。`Boot.NativeFiles()` 按系统只释放本平台那两个（macOS 上放在 `~/Library/Application Support/enderlink/tmodloader/<版本>/`，释放后 `chmod 755`），`Bridge.ExeName` 选可执行文件名。只在 Windows 上做的：job object（macOS 上靠 stdin 关闭让原生桥退出）、输入法开关（imm32）。原生代码本来就有 `platform.h`（和 Minecraft 版同源），macOS 上额外忽略 `SIGPIPE`。**macOS 的主线程必须空出来跑 run loop**：EOS SDK 在主派发队列上完成钥匙串访问，HTTP（`NSURLConnection`）挂在主线程的 run loop 上；主线程阻塞在读 stdin 时登录永远不返回、也不报错。所以 macOS 上读 stdin 放到子线程（读完由它 `_exit`），主线程 `CFRunLoopRun()`（`dispatch_main()` 只处理派发队列，不够）。Minecraft 版在 JVM 里，主线程本来就在跑 AppKit 事件循环，所以没遇到。Linux 不支持（`Boot` 抛 `PlatformNotSupportedException`，面板显示联机组件没在运行）；EOS SDK 有 Linux 版，需要的话照 macOS 的做法加。
+- **macOS 钥匙串**：EOS 的设备 ID 存在钥匙串里，第一次 `EOS_Connect_CreateDeviceId` 会弹系统对话框，用户点“允许”之前这个调用一直不返回。所以 `main` 退出时只等 EOS 线程 10 秒，等不到就直接 `_exit`，否则游戏关了原生桥还挂着（和 Minecraft 版 `nativeStop` 的做法一样）。原生桥是 ad-hoc 签名，钥匙串按程序的哈希记“始终允许”，**每次重新编译（也就是每个新版本）都会再问一次**。ssh 会话里没有解锁的钥匙串，直接报 `EOS_UnexpectedError`；在 Mac 上测要从图形会话里启动（例如 `open xxx.command`）。登录各步骤会写进 `bridge.log`（`login: …`），`ENDERLINK_EOS_LOG=verbose` 打开 EOS 自己的详细日志。
 
 ## 构建
 
@@ -116,7 +118,9 @@ tModLoader 是 .NET 8 / 64 位 / FNA，游戏代码基于 **Terraria 1.4.4**，�
 
 构建脚本会：编译 x64 原生桥 → 从 `Terraria.exe` 的内嵌资源里取出 `ReLogic.dll` 作为编译期引用 → `dotnet build`（引用 `Terraria.exe`、`ReLogic.dll` 和 GAC 里的 XNA，均不复制）→ 把原生桥、`EOSSDK-Win64-Shipping.dll`、`eos.properties` 嵌进 exe。运行时它们被释放到 `%LOCALAPPDATA%\enderlink\terraria\<版本>\`，日志 `bridge.log`（原生桥）和 `game.log`（游戏这一侧）也在那里。
 
-模组部分：把原生桥、EOS SDK、`eos.properties` 复制到 `tml/EnderLink/payload/`（已被 git 忽略）→ `dotnet build tml/EnderLink/EnderLink.csproj`。`tMLMod.targets` 负责引用 tModLoader，编译后调用 `dotnet tModLoader.dll -server -build` 打包，`.tmod` 写进 tModLoader 的 `Mods` 文件夹，再复制一份到 `out\`。
+模组部分：把原生桥、EOS SDK、`eos.properties` 复制到 `tml/EnderLink/payload/`（已被 git 忽略），再加上 macOS 版（见下）→ `dotnet build tml/EnderLink/EnderLink.csproj`。`tMLMod.targets` 负责引用 tModLoader，编译后调用 `dotnet tModLoader.dll -server -build` 打包，`.tmod` 写进 tModLoader 的 `Mods` 文件夹，再复制一份到 `out\`。
+
+**macOS 原生桥**只能在 Mac 上编（需要 Xcode 命令行工具）：`.\build.ps1 -MacHost 用户@Mac地址` 会把 `native/src`、`native/build-mac.sh` 和 EOS SDK 的头文件、`libEOSSDK-Mac-Shipping.dylib` 通过 ssh（要配好免密登录）传到 Mac 的 `~/enderlink-terraria-build`，运行 `sh native/build-mac.sh`，再把结果取回 `out\mac\`，并记下这次用的 `native/src` 的哈希（`out\mac\source.txt`）。不加 `-MacHost` 时：`out\mac` 和当前 `native/src` 对得上就直接用，对不上或者没有就警告，打出来的 `.tmod` 只支持 Windows（不会带上旧的 macOS 原生桥）。**改了 `native/src`（包括改版本号）后发布前必须带 `-MacHost` 重新构建。** `.sh` 在 `.gitattributes` 里固定为 LF。
 
 **版本号**：`native/src/version.h` 的 `kVersion`、`src/Program.cs` 的 `Version`、`tml/EnderLink/build.txt` 的 `version` 必须一致，每次发布都要改（`build.ps1` 会检查）。
 
@@ -131,6 +135,7 @@ tModLoader 是 .NET 8 / 64 位 / FNA，游戏代码基于 **Terraria 1.4.4**，�
 | `join` | – | 启动时就去查找的房间号（逗号分隔，不自动连接） |
 | `auto_join` | 1 | 找到房间后自动打开选角色界面 |
 | `host_port` / `host_motd` | – | 固定分享某个 TCP 端口（例如本机的 TerrariaServer） |
+| `eos_log` | – | `info` / `verbose`：EOS SDK 自己的日志级别（排查连不上时用，写进 `bridge.log`） |
 | `debug_new_device` | 0 | **仅测试用**：删除并重建本机的 EOS 设备 ID，让同一台电脑上的两个游戏拿到不同的身份（会让本机之前的匿名身份作废，Minecraft 版也受影响） |
 
 `ENDERLINK_DEBUG_AUTO_PLAYER`（游戏这一侧读，不转给原生桥）：**仅测试用**，自动加入打开选角色界面时直接选名字是这个值的角色（`1` = 第一个）。
@@ -168,6 +173,8 @@ $env:ENDERLINK_DEBUG_NEW_DEVICE = 1; .\out\EnderLink.Terraria.exe "<游戏目录
 - 新路径下的 `enderlink-bridge.exe` 第一次运行时 Windows 防火墙会弹窗；不点“允许”也能直连出去，但会影响入站。
 
 未测（tML）：两台电脑 / 中继路线、房主面板（玩家列表、踢人）、英文界面。
+
+**macOS（2026-12-06，macOS 26.7，Apple 芯片）**：Mac 上没有 tModLoader，用脚本按同样的行协议扮演游戏这一侧，驱动 Mac 版原生桥：钥匙串授权后登录 EOS → 用房间号找到 Windows 上 tML 房主的房间 → EOS P2P 直连 → 经隧道发泰拉瑞亚握手包，Windows 上的 tML 服务器回了“版本不同”的踢出包（说明双向都通）→ stdin 关闭后正常退出；卡在钥匙串对话框时关闭 stdin，约 12 秒后强制退出。实测修掉：主线程不跑 run loop 时登录永远不返回。未测：Mac 上真实的 tModLoader（模组里选文件、`chmod`、启动原生桥这几处 C# 只在 Windows 上编译过）、Intel Mac（universal 里的 x86_64 部分）、Mac 当房主。
 
 ## TODO
 

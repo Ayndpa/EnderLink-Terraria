@@ -117,6 +117,7 @@ extern std::map<std::string, std::string> g_cfg;
 extern std::mutex g_logMx;
 extern FILE *g_logFile;
 extern std::atomic<bool> g_running;
+extern std::atomic<bool> g_pumpExited;  // set when PumpThread returns
 extern std::mutex g_mx;
 extern std::map<TunnelKey, std::shared_ptr<Tunnel>> g_tunnels;
 extern std::map<std::string, std::shared_ptr<RemoteWorld>> g_worlds;

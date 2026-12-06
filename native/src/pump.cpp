@@ -18,7 +18,12 @@ bool InitEos() {
         return false;
     }
     EOS_Logging_SetCallback(OnEosLog);
-    EOS_Logging_SetLogLevel(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES, EOS_ELogLevel::EOS_LOG_Warning);
+    // ENDERLINK_EOS_LOG=info|verbose for troubleshooting (bridge.log)
+    std::string level = Cfg("eos_log");
+    EOS_Logging_SetLogLevel(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
+                            level == "verbose" ? EOS_ELogLevel::EOS_LOG_Verbose
+                            : level == "info"  ? EOS_ELogLevel::EOS_LOG_Info
+                                               : EOS_ELogLevel::EOS_LOG_Warning);
 
     std::string cache = Cfg("workdir", ".") + "/eos-cache";
     MakeDir(cache);
@@ -195,6 +200,9 @@ void PushState() {
 }
 
 void PumpThread() {
+    struct Exited {
+        ~Exited() { g_pumpExited = true; }
+    } exited;  // main waits for this, with a limit
     TimerResolutionBegin();
     if (!InitEos()) {
         // show the failure in the overlay instead of "connecting" forever
