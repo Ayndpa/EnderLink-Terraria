@@ -24,6 +24,12 @@ namespace EnderLink
         private static readonly Dictionary<string, Assembly> Loaded = new Dictionary<string, Assembly>();
         private static bool _attached;
 
+        // the version rooms are matched on (the tModLoader build adds "-tml", see tml/EnderLink/EnderLinkMod.cs)
+        internal static string RoomVersion => Version;
+
+        // eos.properties: embedded into EnderLink.Terraria.exe by build.ps1
+        internal static Stream OpenResource(string name) => typeof(Boot).Assembly.GetManifestResourceStream(name);
+
         public void Install(string workDir, string version)
         {
             WorkDir = workDir;
@@ -47,17 +53,17 @@ namespace EnderLink
         {
             if (_attached)
             {
-                Mod.OnLanguageChanged();
+                Link.OnLanguageChanged();
                 return;
             }
             _attached = true;
             try
             {
-                Mod.Attach();
+                Link.Attach();
             }
             catch (Exception e)
             {
-                Mod.LogStatic("attach failed: " + e);
+                Link.LogStatic("attach failed: " + e);
             }
         }
 

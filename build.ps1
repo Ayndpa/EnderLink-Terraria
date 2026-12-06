@@ -1,9 +1,16 @@
-# Builds out\EnderLink.Terraria.exe: the launcher + Terraria-side code, with the 64-bit EOS bridge, the EOS SDK DLL and
-# the EOS credentials embedded.
-# Requirements: VS 2022 Build Tools (x64 C++), .NET SDK 6+ (the .NET Framework 4.8 reference assemblies come from
-#               NuGet), Terraria (Steam, Windows), the EOS C SDK and eos.local.properties (see docs/DEVELOPMENT.md).
+# Builds EnderLink for Terraria:
+#   vanilla : out\EnderLink.Terraria.exe - the launcher + Terraria-side code, with the 64-bit EOS bridge, the EOS SDK
+#             DLL and the EOS credentials embedded
+#   tml     : out\EnderLink.tmod - the same Terraria-side code as a tModLoader mod (tml\EnderLink), carrying the same
+#             bridge, SDK and credentials; also written to tModLoader's Mods folder by tModLoader's own packer
+# Requirements: VS 2022 Build Tools (x64 C++), .NET SDK 8+, the EOS C SDK and eos.local.properties (see
+#               docs/DEVELOPMENT.md); Terraria (Steam, Windows) for vanilla, tModLoader (Steam) for tml.
+# -Target all (default) builds what it finds a game for; naming a target makes a missing game an error.
 param(
+    [ValidateSet('all', 'vanilla', 'tml')]
+    [string]$Target = 'all',
     [string]$TerrariaDir = '',
+    [string]$TmlDir = '',
     [string]$EosSdk = '',
     [string]$Out = ''
 )
@@ -12,6 +19,15 @@ $root = $PSScriptRoot
 $outDir = Join-Path $root 'out'
 $tmp = Join-Path $outDir 'tmp'
 $creds = Join-Path $root 'eos.local.properties'
+
+# ---------- versions: native/src/version.h is the source; the launcher and the mod must say the same
+$version = [regex]::Match((Get-Content -Raw "$root\native\src\version.h"), 'kVersion\s*=\s*"([^"]+)"').Groups[1].Value
+$launcherVersion = [regex]::Match((Get-Content -Raw "$root\src\Program.cs"), 'Version\s*=\s*"([^"]+)"').Groups[1].Value
+$modVersion = [regex]::Match((Get-Content -Raw "$root\tml\EnderLink\build.txt"), '(?m)^version\s*=\s*(\S+)').Groups[1].Value
+if (-not $version -or $version -ne $launcherVersion -or $version -ne $modVersion) {
+    throw "version mismatch: native/src/version.h '$version', src/Program.cs '$launcherVersion', tml/EnderLink/build.txt '$modVersion'"
+}
+Write-Host "EnderLink $version"
 
 # ---------- inputs
 if (-not $EosSdk) {
@@ -26,8 +42,8 @@ if (-not (Test-Path $creds)) { throw "EOS credentials missing: create $creds (se
 foreach ($k in 'product_id', 'sandbox_id', 'deployment_id', 'client_id', 'client_secret') {
     if (-not (Select-String -Path $creds -Pattern "^$k=\S+" -Quiet)) { throw "$creds has no $k" }
 }
-if (-not $TerrariaDir) { $TerrariaDir = $env:TERRARIA_DIR }
-if (-not $TerrariaDir) {
+
+function Find-SteamGame([string]$folder, [string]$file) {
     $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     $libs = @()
     if ($steam) {
@@ -35,12 +51,37 @@ if (-not $TerrariaDir) {
         $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
         if (Test-Path $vdf) { $libs += [regex]::Matches((Get-Content -Raw $vdf), '"path"\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value -replace '\\\\', '\' } }
     }
-    $TerrariaDir = $libs | ForEach-Object { Join-Path $_ 'steamapps\common\Terraria' } | Where-Object { Test-Path (Join-Path $_ 'Terraria.exe') } | Select-Object -First 1
+    $libs | ForEach-Object { Join-Path $_ "steamapps\common\$folder" } | Where-Object { Test-Path (Join-Path $_ $file) } | Select-Object -First 1
 }
-if (-not $TerrariaDir -or -not (Test-Path (Join-Path $TerrariaDir 'Terraria.exe'))) { throw 'Terraria not found (pass -TerrariaDir or set TERRARIA_DIR)' }
-$TerrariaDir = (Resolve-Path $TerrariaDir).Path
-Write-Host "Terraria: $TerrariaDir"
-Write-Host "EOS SDK : $EosSdk"
+
+$doVanilla = $Target -in 'all', 'vanilla'
+$doTml = $Target -in 'all', 'tml'
+if ($doVanilla) {
+    if (-not $TerrariaDir) { $TerrariaDir = $env:TERRARIA_DIR }
+    if (-not $TerrariaDir) { $TerrariaDir = Find-SteamGame 'Terraria' 'Terraria.exe' }
+    if (-not $TerrariaDir -or -not (Test-Path (Join-Path $TerrariaDir 'Terraria.exe'))) {
+        if ($Target -eq 'vanilla') { throw 'Terraria not found (pass -TerrariaDir or set TERRARIA_DIR)' }
+        Write-Warning 'Terraria not found: skipping EnderLink.Terraria.exe'
+        $doVanilla = $false
+    } else {
+        $TerrariaDir = (Resolve-Path $TerrariaDir).Path
+        Write-Host "Terraria  : $TerrariaDir"
+    }
+}
+if ($doTml) {
+    if (-not $TmlDir) { $TmlDir = $env:TML_DIR }
+    if (-not $TmlDir) { $TmlDir = Find-SteamGame 'tModLoader' 'tModLoader.dll' }
+    if (-not $TmlDir -or -not (Test-Path (Join-Path $TmlDir 'tMLMod.targets'))) {
+        if ($Target -eq 'tml') { throw 'tModLoader not found (pass -TmlDir or set TML_DIR)' }
+        Write-Warning 'tModLoader not found: skipping EnderLink.tmod'
+        $doTml = $false
+    } else {
+        $TmlDir = (Resolve-Path $TmlDir).Path
+        Write-Host "tModLoader: $TmlDir"
+    }
+}
+if (-not $doVanilla -and -not $doTml) { throw 'nothing to build: neither Terraria nor tModLoader was found' }
+Write-Host "EOS SDK   : $EosSdk"
 
 if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
 New-Item -ItemType Directory -Force $tmp, "$tmp\native", "$tmp\payload", "$tmp\ref" | Out-Null
@@ -54,35 +95,60 @@ $cl = "cl /nologo /utf-8 /wd4819 /std:c++17 /O2 /MT /EHsc /W3 /D_CRT_SECURE_NO_W
 cmd /c "call `"$vcvars`" >nul 2>nul && $cl"
 if ($LASTEXITCODE -ne 0) { throw 'native build failed' }
 Copy-Item "$tmp\native\enderlink-bridge.exe", "$EosSdk\Bin\EOSSDK-Win64-Shipping.dll" "$tmp\payload\"
-# credentials ship inside the exe (game clients need them); out\ is git-ignored
+# credentials ship inside the exe / .tmod (game clients need them); out\ and tml\EnderLink\payload\ are git-ignored
 Copy-Item $creds "$tmp\payload\eos.properties"
 
-# ---------- ReLogic.dll (compile-time reference): an embedded resource of Terraria.exe
-$exe = Join-Path $TerrariaDir 'Terraria.exe'
-$fs = [IO.File]::OpenRead($exe)
-try {
-    $pe = [System.Reflection.PortableExecutable.PEReader]::new($fs)
-    $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
-    $base = 0
-    if (-not $pe.PEHeaders.TryGetDirectoryOffset($pe.PEHeaders.CorHeader.ResourcesDirectory, [ref]$base)) { throw 'Terraria.exe has no resources' }
-    $found = $false
-    foreach ($h in $md.ManifestResources) {
-        $r = $md.GetManifestResource($h)
-        if ($md.GetString($r.Name) -ne 'Terraria.Libraries.ReLogic.ReLogic.dll') { continue }
-        $br = [IO.BinaryReader]::new($fs)
-        $fs.Position = $base + $r.Offset
-        $len = $br.ReadInt32()
-        [IO.File]::WriteAllBytes("$tmp\ref\ReLogic.dll", $br.ReadBytes($len))
-        $found = $true
+# ---------- vanilla: EnderLink.Terraria.exe
+if ($doVanilla) {
+    # ReLogic.dll (compile-time reference): an embedded resource of Terraria.exe
+    $exe = Join-Path $TerrariaDir 'Terraria.exe'
+    $fs = [IO.File]::OpenRead($exe)
+    try {
+        $pe = [System.Reflection.PortableExecutable.PEReader]::new($fs)
+        $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+        $base = 0
+        if (-not $pe.PEHeaders.TryGetDirectoryOffset($pe.PEHeaders.CorHeader.ResourcesDirectory, [ref]$base)) { throw 'Terraria.exe has no resources' }
+        $found = $false
+        foreach ($h in $md.ManifestResources) {
+            $r = $md.GetManifestResource($h)
+            if ($md.GetString($r.Name) -ne 'Terraria.Libraries.ReLogic.ReLogic.dll') { continue }
+            $br = [IO.BinaryReader]::new($fs)
+            $fs.Position = $base + $r.Offset
+            $len = $br.ReadInt32()
+            [IO.File]::WriteAllBytes("$tmp\ref\ReLogic.dll", $br.ReadBytes($len))
+            $found = $true
+        }
+        if (-not $found) { throw 'ReLogic.dll not found in Terraria.exe' }
+    } finally { $fs.Dispose() }
+
+    dotnet build "$root\src\EnderLink.Terraria.csproj" -c Release -nologo -v q `
+        "-p:TerrariaDir=$TerrariaDir" "-p:RefDir=$tmp\ref" "-p:PayloadDir=$tmp\payload" "-p:OutputPath=$tmp\bin\\" "-p:BaseIntermediateOutputPath=$tmp\obj\\"
+    if ($LASTEXITCODE -ne 0) { throw 'C# build failed' }
+
+    $final = if ($Out) { $Out } else { Join-Path $outDir 'EnderLink.Terraria.exe' }
+    Copy-Item "$tmp\bin\EnderLink.Terraria.exe" $final -Force
+    Write-Host "built $final"
+}
+
+# ---------- tModLoader: EnderLink.tmod
+if ($doTml) {
+    $mod = Join-Path $root 'tml\EnderLink'
+    $payload = Join-Path $mod 'payload'
+    if (Test-Path $payload) { Remove-Item -Recurse -Force $payload }
+    New-Item -ItemType Directory -Force $payload | Out-Null
+    Copy-Item "$tmp\payload\*" $payload
+
+    # tMLMod.targets compiles against tModLoader, then runs "dotnet tModLoader.dll -server -build" to pack the mod
+    $log = Join-Path $tmp 'tml-build.log'
+    dotnet build "$mod\EnderLink.csproj" -c Release -nologo -v q "-p:tMLDir=$TmlDir" 2>&1 | Tee-Object -FilePath $log
+    if ($LASTEXITCODE -ne 0) { throw "tModLoader build failed (see $log)" }
+
+    # the packer writes to <tModLoader save folder>\Mods; it prints where
+    $tmod = Select-String -Path $log -Pattern '([A-Za-z]:\\[^"\r\n]*EnderLink\.tmod)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Last 1
+    if (-not $tmod -or -not (Test-Path $tmod)) {
+        $tmod = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Terraria\tModLoader\Mods\EnderLink.tmod'
     }
-    if (-not $found) { throw 'ReLogic.dll not found in Terraria.exe' }
-} finally { $fs.Dispose() }
-
-# ---------- C#
-dotnet build "$root\src\EnderLink.Terraria.csproj" -c Release -nologo -v q `
-    "-p:TerrariaDir=$TerrariaDir" "-p:RefDir=$tmp\ref" "-p:PayloadDir=$tmp\payload" "-p:OutputPath=$tmp\bin\\" "-p:BaseIntermediateOutputPath=$tmp\obj\\"
-if ($LASTEXITCODE -ne 0) { throw 'C# build failed' }
-
-$final = if ($Out) { $Out } else { Join-Path $outDir 'EnderLink.Terraria.exe' }
-Copy-Item "$tmp\bin\EnderLink.Terraria.exe" $final -Force
-Write-Host "built $final"
+    if (-not (Test-Path $tmod)) { throw "EnderLink.tmod not found after the build (see $log)" }
+    Copy-Item $tmod (Join-Path $outDir 'EnderLink.tmod') -Force
+    Write-Host "built $(Join-Path $outDir 'EnderLink.tmod') (installed: $tmod)"
+}

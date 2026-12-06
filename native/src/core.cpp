@@ -17,6 +17,11 @@ std::string Cfg(const char *key, const char *def) {
     auto it = g_cfg.find(key);
     return it == g_cfg.end() || it->second.empty() ? def : it->second;
 }
+const std::string &RoomVersion() {
+    // cfg is complete before "start", and nothing asks for this before that
+    static const std::string v = std::string(kVersion) + (Cfg("flavor") == "tml" ? "-tml" : "");
+    return v;
+}
 long long CfgInt(const char *key, long long def) {
     auto s = Cfg(key);
     return s.empty() ? def : ParseI64(s.c_str());

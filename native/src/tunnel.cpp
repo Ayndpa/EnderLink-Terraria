@@ -67,7 +67,7 @@ void DrainTunnels() {
         uint8_t channel = t->hostSide ? (uint8_t)(t->ch | 0x80) : t->ch;
         if (!t->hostSide && !t->openSent) {
             // room code, player name, room password, (unused), EnderLink version
-            std::string open = t->code + "\n" + g_name + "\n" + t->pass + "\n\n" + kVersion;
+            std::string open = t->code + "\n" + g_name + "\n" + t->pass + "\n\n" + RoomVersion();
             SendPacket(t->peerId, channel, 'O', open.data(), (uint32_t)open.size());
             t->openSent = true;
         }
@@ -118,7 +118,7 @@ void OpenHostTunnel(EOS_ProductUserId from, const std::string &peer, uint8_t ch,
     std::string code = f[0];
     std::string name = f.size() > 1 ? f[1].substr(0, 32) : "";
     std::string pass = f.size() > 2 ? NormalizeCode(f[2]) : "";
-    std::string version = f.size() > 4 ? f[4].substr(0, 16) : "";
+    std::string version = f.size() > 4 ? f[4].substr(0, 24) : "";
     if (name.empty()) name = "Player " + peer.substr(0, 8);
     bool known = false;  // already has a tunnel open: lock doesn't apply
     {
@@ -127,7 +127,7 @@ void OpenHostTunnel(EOS_ProductUserId from, const std::string &peer, uint8_t ch,
             if (kv.second->hostSide && kv.first.first == peer) known = true;
     }
     const char *why = !g_hosting || NormalizeCode(code) != g_roomCode ? "code"
-                      : version != kVersion                             ? "version"
+                      : version != RoomVersion()                       ? "version"
                       : g_banned.count(peer)                          ? "banned"
                       : g_locked && !known                           ? "locked"
                       : !g_roomPassword.empty() && pass != g_roomPassword ? (pass.empty() ? "needpw" : "badpw")

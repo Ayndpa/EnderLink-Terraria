@@ -11,7 +11,6 @@ using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using ReLogic.OS;
 using Terraria;
-using Terraria.Audio;
 using Terraria.GameContent.UI.Elements;
 using Terraria.ID;
 using Terraria.UI;
@@ -68,7 +67,7 @@ namespace EnderLink
             title.SetPadding(15f);
             _outer.Append(title);
 
-            _back = BigButton(Lang.T("ui.back"), () => Mod.ClosePanel());
+            _back = BigButton(Lang.T("ui.back"), () => Link.ClosePanel());
             _back.HAlign = 0f;
             _outer.Append(_back);
             _action = BigButton("", OnAction);
@@ -85,7 +84,7 @@ namespace EnderLink
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
-            if (_builtVersion != Mod.StateVersion || _builtHosting != Mod.State.Hosting || _builtInGame != !Main.gameMenu)
+            if (_builtVersion != Link.StateVersion || _builtHosting != Link.State.Hosting || _builtInGame != !Main.gameMenu)
                 Rebuild();
         }
 
@@ -97,13 +96,17 @@ namespace EnderLink
             base.DrawSelf(spriteBatch);
         }
 
-        public void HandleBackButtonUsage() => Mod.ClosePanel();
+        public void HandleBackButtonUsage() => Link.ClosePanel();
+
+#if TML
+        public UIState PreviousUIState { get; set; }  // 1.4.4 has it on the interface; Link.ClosePanel restores the page
+#endif
 
         // ------------------------------------------------------------------------------------------ content
         private void Rebuild()
         {
-            BridgeState st = Mod.State;
-            _builtVersion = Mod.StateVersion;
+            BridgeState st = Link.State;
+            _builtVersion = Link.StateVersion;
             _builtHosting = st.Hosting;
             _builtInGame = !Main.gameMenu;
             float scroll = _bar.ViewPosition;
@@ -131,14 +134,14 @@ namespace EnderLink
                 SmallButton(Lang.T("manage.newcode"), () => Bridge.Send("newcode"))));
 
             _list.Add(new Plate(Lang.T("room.pw"), st.Password, Lang.T("room.pw.hint"), () =>
-                Mod.Prompt(Lang.T("room.pw.prompt"), st.Password, 16, false, SetPassword)));
+                Link.Prompt(Lang.T("room.pw.prompt"), st.Password, 16, false, SetPassword)));
             _list.Add(Line(Lang.T("room.pw.rules"), Muted, 0.8f));
             _list.Add(Row(46f, SmallButton(Lang.T("manage.lock", Lang.T(st.Locked ? "option.on" : "option.off")),
                                            () => Bridge.Send(st.Locked ? "lock 0" : "lock 1"))));
 
             _list.Add(Line(Lang.T("manage.players", st.Players.Count), Color.White, 1f));
             if (st.Players.Count == 0) _list.Add(Line(Lang.T("manage.players.none"), Muted, 0.85f));
-            foreach (BridgeState.Player p in st.Players)
+            foreach (BridgeState.Peer p in st.Players)
             {
                 string route = string.IsNullOrEmpty(p.Route) ? "" : "  ·  " + Lang.T("route." + p.Route);
                 string puid = p.Puid;
@@ -161,9 +164,9 @@ namespace EnderLink
         {
             _list.Add(Para(Lang.T("join.help")));
             _list.Add(new Plate(Lang.T("join.code"), Pretty(_code), Lang.T("join.code.hint"), () =>
-                Mod.Prompt(Lang.T("join.code.prompt"), Pretty(_code), 9, false, s => _code = Alnum(s).Substring(0, Math.Min(8, Alnum(s).Length)))));
+                Link.Prompt(Lang.T("join.code.prompt"), Pretty(_code), 9, false, s => _code = Clip(Alnum(s), 8))));
             _list.Add(new Plate(Lang.T("join.pass"), _password, Lang.T("join.pass.hint"), () =>
-                Mod.Prompt(Lang.T("join.pass.prompt"), _password, 16, false, s => _password = Alnum(s))));
+                Link.Prompt(Lang.T("join.pass.prompt"), _password, 16, false, s => _password = Clip(Alnum(s), 16))));
             _list.Add(Row(46f, SmallButton(Lang.T("join.paste"), PasteInvite)));
 
             BridgeState.Joining j = st.Join;
@@ -174,7 +177,8 @@ namespace EnderLink
                 if (j.Status == "searching") text = Lang.T("join.searching", j.Code);
                 else if (j.Status == "version")
                 {
-                    text = Lang.T("join.version", string.IsNullOrEmpty(j.HostVersion) ? Lang.T("version.old") : "v" + j.HostVersion, "v" + Boot.Version);
+                    Lang.VersionPair(j.HostVersion, Boot.RoomVersion, out string host, out string mine);
+                    text = Lang.T("join.version", host, mine);
                     color = Bad;
                 }
                 else if (j.NeedPassword && _password.Length == 0)
@@ -195,7 +199,7 @@ namespace EnderLink
         // ------------------------------------------------------------------------------------------ actions
         private void OnAction()
         {
-            if (Mod.State.Hosting) CopyInvite();
+            if (Link.State.Hosting) CopyInvite();
             else Join();
         }
 
@@ -207,14 +211,14 @@ namespace EnderLink
                 return;
             }
             Bridge.Send("join " + _code + (_password.Length > 0 ? " " + _password : ""));
-            bool online = Mod.State.Status == "online";
+            bool online = Link.State.Status == "online";
             Toasts.Add("info", Lang.T("toast.joining", Pretty(_code)), Lang.T(online ? "toast.joining.online" : "toast.joining.offline"));
-            Mod.StateVersion++;
+            Link.StateVersion++;
         }
 
         private static void SetPassword(string s)
         {
-            string pw = Alnum(s);
+            string pw = Clip(Alnum(s), 16);
             if (pw.Length > 0 && pw.Length < 4)
             {
                 Toasts.Add("error", Lang.T("toast.pw.short"), Lang.T("toast.pw.short.body"));
@@ -225,7 +229,7 @@ namespace EnderLink
 
         private static string InviteText()
         {
-            BridgeState st = Mod.State;
+            BridgeState st = Link.State;
             return Lang.T("invite.code", st.Code) + (st.Password.Length > 0 ? Lang.T("invite.password", st.Password) : "");
         }
 
@@ -238,8 +242,8 @@ namespace EnderLink
 
         private static void CopyCode()
         {
-            SetClipboard(Mod.State.Code);
-            Toasts.Add("info", Lang.T("toast.copied.code", Mod.State.Code), Lang.T("toast.copied.code.body"));
+            SetClipboard(Link.State.Code);
+            Toasts.Add("info", Lang.T("toast.copied.code", Link.State.Code), Lang.T("toast.copied.code.body"));
         }
 
         private static readonly Regex InvitePw = new Regex(
@@ -276,7 +280,7 @@ namespace EnderLink
             }
             catch (Exception e)
             {
-                Mod.Log("clipboard: " + e.Message);
+                Link.Log("clipboard: " + e.Message);
             }
         }
 
@@ -295,7 +299,7 @@ namespace EnderLink
         // ------------------------------------------------------------------------------------------ helpers
         private static string StatusText(BridgeState st)
         {
-            if (Mod.BridgeDead) return Lang.T("status.bridge");
+            if (Link.BridgeDead) return Lang.T("status.bridge");
             if (Bridge.Version != null && Bridge.Version != Boot.Version) return Lang.T("status.bridge.version", Bridge.Version, Boot.Version);
             if (st.Status == "online")
             {
@@ -307,7 +311,7 @@ namespace EnderLink
         }
 
         private static Color StatusColor(BridgeState st) =>
-            Mod.BridgeDead || st.Status == "error" ? Bad : st.Status == "online" ? Good : Color.White;
+            Link.BridgeDead || st.Status == "error" ? Bad : st.Status == "online" ? Good : Color.White;
 
         private static string Alnum(string s)
         {
@@ -316,6 +320,8 @@ namespace EnderLink
                 if (c < 128 && char.IsLetterOrDigit(c)) sb.Append(char.ToUpperInvariant(c));
             return sb.ToString();
         }
+
+        private static string Clip(string s, int max) => s.Length > max ? s.Substring(0, max) : s;
 
         private static string Pretty(string code) => code.Length == 8 ? code.Substring(0, 4) + "-" + code.Substring(4) : code;
 
@@ -416,7 +422,7 @@ namespace EnderLink
         {
             b.OnMouseOver += (e, el) =>
             {
-                SoundEngine.PlaySound(12);
+                Link.Sound(12);
                 b.BackgroundColor = ButtonHover;
                 b.BorderColor = Colors.FancyUIFatButtonMouseOver;
             };
@@ -427,7 +433,7 @@ namespace EnderLink
             };
             b.OnLeftClick += (e, el) =>
             {
-                SoundEngine.PlaySound(10);
+                Link.Sound(10);
                 click();
             };
         }
@@ -453,7 +459,7 @@ namespace EnderLink
                 Append(v);
                 OnLeftClick += (e, el) =>
                 {
-                    SoundEngine.PlaySound(10);
+                    Link.Sound(10);
                     _click();
                 };
             }
@@ -465,7 +471,7 @@ namespace EnderLink
                 if (IsMouseHovering)
                 {
                     Utils.DrawSplicedPanel(sb, _hover.Value, (int)d.X, (int)d.Y, (int)d.Width, (int)d.Height, 10, 10, 10, 10, Color.White);
-                    if (!_sounded) SoundEngine.PlaySound(12);
+                    if (!_sounded) Link.Sound(12);
                     _sounded = true;
                 }
                 else

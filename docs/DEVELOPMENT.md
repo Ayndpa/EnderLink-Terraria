@@ -30,13 +30,14 @@ flowchart LR
 |---|---|
 | `src/Program.cs` | 启动器（x86，.NET Framework 4.8）：找到 Terraria.exe，释放原生桥，在新的 AppDomain 里**原样**运行 Terraria |
 | `src/Boot.cs` | 在 Terraria 的 AppDomain 里、游戏启动前运行：装程序集解析器，订阅一个事件 |
-| `src/Mod.cs` | 游戏这一侧的逻辑：快捷键、上报房主状态、加入流程、输入法、绘制通知 |
+| `src/Link.cs` | 游戏这一侧的逻辑：快捷键、上报房主状态、加入流程、输入法、绘制通知 |
 | `src/Panel.cs` | Shift+F3 面板（Terraria 自己的 `UIState`） |
 | `src/Toasts.cs` | 通知（仿游戏内成就 / 加入请求弹窗） |
 | `src/Bridge.cs`、`BridgeState.cs` | 原生桥子进程和它的行协议 |
 | `src/ExitGuard.cs` | 退出兜底：游戏窗口关闭或触发 Exiting 后，最多 8 秒内结束进程；游戏 Main 返回后启动器直接 `Environment.Exit`。日志写在 `game.log` |
 | `src/Lang.cs` | 中英文文本 |
 | `native/src` | 原生桥 `enderlink-bridge.exe`（x64）：EOS 登录、大厅、P2P 隧道。由 Minecraft 版的 `mc_eos_bridge` 改来：去掉 JNI 和局域网广播，改成独立进程 + stdin/stdout |
+| `tml/EnderLink` | tModLoader 模组：`EnderLinkMod.cs` 代替启动器（`Program` / `Boot` / `ExitGuard`），其余游戏侧代码和原版共用（见下面的 [tModLoader 模组](#tmodloader-模组)） |
 
 ### 为什么原生桥是单独的进程
 
@@ -83,17 +84,41 @@ Minecraft 版自己画面板，是因为低版本有混淆、不同版本差异�
 
 面板发 `join 房间号 [密码]`；原生桥找到房间后回 `J 端口`。游戏在主菜单时就走和原版“多人模式 → 加入”一样的流程：`Main.menuMultiplayer = true`，`Main._pendingCharacterSelect = 连接`，`menuMode = 1` 打开选角色界面；选好角色后 `Netplay.SetRemoteIP("127.0.0.1")`、`ListenPort = 端口`、`Main.StartClientGameplay()`。连 127.0.0.1 时游戏只走 TCP（不会再开 GNS/UDP 的那条连接）；`LocalModeServer = true`，不会把这个随机端口记进最近服务器列表。正在别的世界里时只弹提示，回到主菜单后再自动加入（2 分钟内有效）。
 
+## tModLoader 模组
+
+tModLoader 是 .NET 8 / 64 位 / FNA，游戏代码基于 **Terraria 1.4.4**，原版启动器（net48 x86，AppDomain）拉不起它，所以做成普通模组。`tml/EnderLink/EnderLink.csproj` 链接 `src/` 里的 `Bridge`、`BridgeState`、`Lang`、`Link`、`Panel`、`Toasts`，并定义 `TML`；和 1.4.6 不一样的地方都在 `#if TML` 里：
+
+| 1.4.6（原版） | 1.4.4（tML） |
+|---|---|
+| `Netplay.IsHostAndPlay` | 没有；看 `Main.menuServer`（只有菜单里的“主持”会设成 true，“加入”会清掉）。不能看 `Main.tServer`：玩家出生时 `ReleaseHostAndPlayProcess` 会把它置空 |
+| `Main._pendingCharacterSelect = () => …` | 非 public，类型是 `Main.OnPlayerSelected(PlayerFileData)`，反射 + `Delegate.CreateDelegate` |
+| `SelectPlayer` 先 `SetAsActive` 再回调 | 直接回调、不激活角色；回调里要自己 `player.SetAsActive()`，否则连上后 `PlayerLoader.CopyClientState` 空引用崩溃 |
+| `Main.LocalModeServer` / `ServerHasRemoteIP` / `ServerHasPassword` | 没有，不设（127.0.0.1:端口 可能会出现在最近服务器列表里） |
+| `UIVirtualKeyboard(…, maxLength)` | 没有长度参数，调用方自己截断 |
+| `IngameFancyUI.Close(silent)` | `Close()` |
+| `SoundEngine.PlaySound(10)` | `SoundID.MenuOpen` 等 `SoundStyle`（`Link.Sound`） |
+| `IHaveBackButtonCommand` | 还要实现 `PreviousUIState` |
+| `Window.Handle` 是 HWND（XNA） | FNA 的是 SDL 窗口；输入法开关用主线程的 `GetActiveWindow()` |
+
+- **入口**：`EnderLinkMod.Load` 把 `payload/` 里的原生桥、EOS SDK 释放到 `%LOCALAPPDATA%\enderlink\tmodloader\<版本>\`，然后和原版一样 `Link.Attach()`（订阅 `Main.OnTickForThirdPartySoftwareOnly` / `OnPostDraw`）。`Unload` 时必须全部退订，否则旧程序集卸载不掉、新旧两份同时在跑。
+- **`side = Client`**：服务器不要求客户端装这个模组，客户端装着它也能进任何服务器。主持并开始游戏的服务器进程（`Main.dedServ`）里什么都不做。
+- **模组重载时保住原生桥**：加入的服务器开着别的模组时，tML 会下载、**重载所有模组（包括 EnderLink）**，期间和服务器的 TCP 连接不断开（`ModNet.NetReload`），而这条连接就走在原生桥的隧道上。所以这时（反射读 `ModNet.NetReloadActive`）`Unload` 不停原生桥，而是把它交给下一份模组：`Bridge.Stash` 用 `AppDomain.SetData` 只存框架类型（`Process`、stdin 的 `StreamWriter`、stdout 的 `StreamReader`、正在等的 `ReadLineAsync` 任务、版本、最后一条面板状态），新的一份在 `Bridge.Start` 里接手（版本不同就关掉旧的重开）。为此 stdout 改成了主线程每帧轮询一个 `ReadLineAsync`，不再有跑着我们代码的读线程（它会把旧程序集钉在内存里）。原版也用同样的读法。
+- **原版 / tML 房间分开**：模组发 `cfg flavor=tml`，原生桥的房间版本（`RoomVersion()`，大厅 `ver` 属性和隧道握手里都用它）变成 `0.1.0-tml`。两边能找到对方的房间，但会像版本不一致一样被拒绝，提示里写明对方是 tModLoader 还是原版（`Lang.VersionPair`）。
+- tML 的代码分析器不允许和 Terraria 类型同名的类，所以游戏侧主类叫 `Link`（原来是 `Mod`），`BridgeState.Player` 改名为 `Peer`。
+
 ## 构建
 
-需要：VS 2022 Build Tools（C++ x64）、.NET SDK 6+（.NET Framework 4.8 引用程序集从 NuGet 取）、Steam 版泰拉瑞亚、EOS C SDK、EOS 凭据。
+需要：VS 2022 Build Tools（C++ x64）、.NET SDK 8+（.NET Framework 4.8 引用程序集从 NuGet 取）、EOS C SDK、EOS 凭据；原版要 Steam 版泰拉瑞亚，模组要 Steam 版 tModLoader。
 
 1. EOS SDK：解压到 `third_party/eos/SDK`（或者用 `-EosSdk` 指定；默认也会找 `../Minecraft/third_party/eos/SDK`）。
 2. 把 `eos.example.properties` 复制为 `eos.local.properties`（已被 git 忽略），填入 product / sandbox / deployment / client id 和 secret。可以和 Minecraft 版用同一个 EOS 产品（Live 沙盒，客户端策略允许 Lobbies）。
-3. `.\build.ps1`（找不到游戏时用 `-TerrariaDir` 指定），产物是 `out\EnderLink.Terraria.exe`。
+3. `.\build.ps1`（找不到游戏时用 `-TerrariaDir` / `-TmlDir` 指定），产物是 `out\EnderLink.Terraria.exe` 和 `out\EnderLink.tmod`。`-Target vanilla` / `-Target tml` 只构建其中一个；默认两个都试，找不到哪个游戏就跳过哪个。
 
 构建脚本会：编译 x64 原生桥 → 从 `Terraria.exe` 的内嵌资源里取出 `ReLogic.dll` 作为编译期引用 → `dotnet build`（引用 `Terraria.exe`、`ReLogic.dll` 和 GAC 里的 XNA，均不复制）→ 把原生桥、`EOSSDK-Win64-Shipping.dll`、`eos.properties` 嵌进 exe。运行时它们被释放到 `%LOCALAPPDATA%\enderlink\terraria\<版本>\`，日志 `bridge.log`（原生桥）和 `game.log`（游戏这一侧）也在那里。
 
-**版本号**：`native/src/version.h` 的 `kVersion` 和 `src/Program.cs` 的 `Version` 必须一致，每次发布都要改。
+模组部分：把原生桥、EOS SDK、`eos.properties` 复制到 `tml/EnderLink/payload/`（已被 git 忽略）→ `dotnet build tml/EnderLink/EnderLink.csproj`。`tMLMod.targets` 负责引用 tModLoader，编译后调用 `dotnet tModLoader.dll -server -build` 打包，`.tmod` 写进 tModLoader 的 `Mods` 文件夹，再复制一份到 `out\`。
+
+**版本号**：`native/src/version.h` 的 `kVersion`、`src/Program.cs` 的 `Version`、`tml/EnderLink/build.txt` 的 `version` 必须一致，每次发布都要改（`build.ps1` 会检查）。
 
 ## 配置
 
@@ -107,6 +132,8 @@ Minecraft 版自己画面板，是因为低版本有混淆、不同版本差异�
 | `auto_join` | 1 | 找到房间后自动打开选角色界面 |
 | `host_port` / `host_motd` | – | 固定分享某个 TCP 端口（例如本机的 TerrariaServer） |
 | `debug_new_device` | 0 | **仅测试用**：删除并重建本机的 EOS 设备 ID，让同一台电脑上的两个游戏拿到不同的身份（会让本机之前的匿名身份作废，Minecraft 版也受影响） |
+
+`ENDERLINK_DEBUG_AUTO_PLAYER`（游戏这一侧读，不转给原生桥）：**仅测试用**，自动加入打开选角色界面时直接选名字是这个值的角色（`1` = 第一个）。
 
 往 `%LOCALAPPDATA%\enderlink\terraria\join.request` 写一行 `房间号 [密码]`，正在运行的游戏就会去加入。
 
@@ -130,8 +157,20 @@ $env:ENDERLINK_DEBUG_NEW_DEVICE = 1; .\out\EnderLink.Terraria.exe "<游戏目录
 
 未测：两台电脑 / 中继路线、密码和锁定的拒绝路径、房主正常退出时服务器自动关闭（地址已验证，流程没走一遍）、英文界面。
 
+## 已测 tModLoader（2026-12-06，tModLoader v2026.10.3.1 Steam）
+
+同机两个实例（`-tmlsavedirectory` 各一个，第二个 `ENDERLINK_DEBUG_NEW_DEVICE=1`），房主多开一个 `side = Both` 的空模组，逼加入方走“下载模组 → 重载”：
+
+- 专用服务器（`-server`）不加载 EnderLink；主菜单角落的 EnderLink 入口正常显示。
+- 主持并开始游戏后自动开房（房间版本 `0.1.0-tml`）。
+- 加入方用房间号找到房间 → 经 EOS P2P（直连）连上 → tML 提示服务器有别的模组 → 下载并继续 → **卸载、重载全部模组，原生桥没有重启**（`bridge.log` 里没有第二次 EOS 登录，隧道一直在）→ `Reload complete, joining` → 进入房主的世界，双方小地图上都能看到对方。
+- 实测修掉两个只在 1.4.4 出现的问题：房主识别（`Main.tServer` 出生后被置空，改看 `menuServer`）、加入时 `CopyClientState` 崩溃（`SelectPlayer` 不激活角色）。
+- 新路径下的 `enderlink-bridge.exe` 第一次运行时 Windows 防火墙会弹窗；不点“允许”也能直连出去，但会影响入站。
+
+未测（tML）：两台电脑 / 中继路线、房主面板（玩家列表、踢人）、英文界面。
+
 ## TODO
 
 - 在原版“多人模式”页面里加一个 EnderLink 入口按钮，不只靠 Shift+F3
-- 支持 tModLoader（作为普通模组）
+- tModLoader 模组：两台电脑实测；房主面板的玩家列表、踢人；发布到创意工坊前确认它接受包含 `.exe` 的模组（不接受的话把原生桥编成 DLL，在 64 位的 tML 进程里直接加载）；加 `icon.png`；tML 移植到 1.4.5 / 1.4.6 后去掉 `#if TML` 里的大部分差异
 - 支持 Linux / macOS（FNA 版是 64 位，可以直接加载 EOS SDK）

@@ -3,6 +3,7 @@
 不用开服务器，不用端口映射，也不用加 Steam 好友。房主用游戏自带的“主持并开始游戏”进世界，把**房间号**发给朋友，朋友输入房间号就能进来。能直连就直连，连不上会自动走中继（Epic Online Services）。
 
 - 原版泰拉瑞亚（Steam，Windows），1.4.6.2 测试通过。不改游戏文件和存档。
+- 也有 **tModLoader 模组版**（见下面的 [tModLoader](#tmodloader)）。
 - 面板直接用泰拉瑞亚自己的界面（和多人模式菜单同一套样式），跟随游戏语言（简体中文 / English）。
 - 不需要 Epic 账号；朋友之间也不需要互加 Steam 好友。
 
@@ -12,7 +13,8 @@
 
 | 文件 | 用途 |
 |---|---|
-| `EnderLink.Terraria.exe` | 联机本体，房主和朋友用的是同一个文件 |
+| `EnderLink.Terraria.exe` | 原版用的联机本体，房主和朋友用的是同一个文件 |
+| `EnderLink.tmod` | tModLoader 用的模组 |
 
 Minecraft Java 版和 Sunrise 版在另一个仓库：[Ayndpa/EnderLink](https://github.com/Ayndpa/EnderLink)（Sunrise 版在 [`sunrise` 分支](https://github.com/Ayndpa/EnderLink/tree/sunrise)）。
 
@@ -76,7 +78,19 @@ Steam 库 → 右键泰拉瑞亚 → 属性 → 通用 → **启动选项**，�
 可以。EnderLink 不改游戏的联机方式，房主的世界照样接受 Steam 好友和 IP 连接。
 
 **支持 tModLoader 吗？**
-目前只支持原版。
+支持，用模组版，见下面的 [tModLoader](#tmodloader)。
+
+## tModLoader
+
+tModLoader 版是一个普通模组，不需要 `EnderLink.Terraria.exe`：
+
+1. 把 `EnderLink.tmod` 放进 `文档\My Games\Terraria\tModLoader\Mods`，在“模组”菜单里启用。
+2. 开房、加入和原版一样：房主“主持并开始游戏”，朋友在主菜单按 **Shift+F3** 填房间号。
+
+- **仅客户端**：只有用房间号联机的人需要装，服务器不要求装；装了它照样能进别的 tModLoader 服务器。
+- 房主开了别的模组，朋友加入时 tModLoader 会照常下载并重载模组，再自动连进去。
+- tModLoader 玩家和原版玩家本来就不能一起玩：互相输入房间号时会提示对方是 tModLoader / 原版。
+- 目前只支持 Windows。日志在 `%LOCALAPPDATA%\enderlink\tmodloader\<版本>\`。
 
 **输入房间号时打出来的是中文？**
 不会。房间号和密码的输入框打开时会暂时关掉输入法，直接打字母就行。

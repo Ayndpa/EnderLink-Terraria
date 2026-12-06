@@ -36,11 +36,11 @@ namespace EnderLink
         public static void Arm(string why)
         {
             if (Interlocked.Exchange(ref _armed, 1) != 0) return;
-            Mod.Log(why + ", process ends in " + GraceMs / 1000 + " s at the latest");
+            Link.Log(why + ", process ends in " + GraceMs / 1000 + " s at the latest");
             new Thread(() =>
             {
                 Thread.Sleep(GraceMs);
-                try { Mod.Log("still running " + GraceMs / 1000 + " s after the game closed: ending the process"); } catch { }
+                try { Link.Log("still running " + GraceMs / 1000 + " s after the game closed: ending the process"); } catch { }
                 Process.GetCurrentProcess().Kill();
             }) { IsBackground = true, Name = "EnderLink exit timer" }.Start();
         }

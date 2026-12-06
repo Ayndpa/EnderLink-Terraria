@@ -6,7 +6,7 @@ namespace EnderLink
 {
     internal sealed class BridgeState
     {
-        public sealed class Player
+        public sealed class Peer
         {
             public string Name, Route, Puid;
         }
@@ -31,7 +31,7 @@ namespace EnderLink
         public bool Hosting;
         public string Code = "", Motd = "", Password = "";
         public bool Locked;
-        public readonly List<Player> Players = new List<Player>();
+        public readonly List<Peer> Players = new List<Peer>();
         public readonly List<Banned> BannedPlayers = new List<Banned>();
         public Joining Join;
 
@@ -58,7 +58,7 @@ namespace EnderLink
                     case "password": s.Password = a; break;
                     case "locked": s.Locked = a == "1"; break;
                     case "player":
-                        s.Players.Add(new Player { Name = a, Route = At(v, 1), Puid = At(v, 2) });
+                        s.Players.Add(new Peer { Name = a, Route = At(v, 1), Puid = At(v, 2) });
                         break;
                     case "banned":
                         s.BannedPlayers.Add(new Banned { Puid = a, Name = At(v, 1) });

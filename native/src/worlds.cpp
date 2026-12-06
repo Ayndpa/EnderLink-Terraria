@@ -148,16 +148,15 @@ void EOS_CALL OnSearchDone(const EOS_LobbySearch_FindCallbackInfo *info) {
                     found = true;
                     std::string motd = LobbyAttr(d, "motd"), host = LobbyAttr(d, "host");
                     bool needPw = LobbyAttr(d, "pw") == "1";
-                    std::string ver = LobbyAttr(d, "ver").substr(0, 16);  // empty = host older than 0.1.0
+                    std::string ver = LobbyAttr(d, "ver").substr(0, 24);  // empty = host older than 0.1.0
                     bool join = false;
                     {
                         std::lock_guard<std::mutex> lk(g_mx);
-                        if (!w->resolved && ver != kVersion) {
+                        if (!w->resolved && ver != RoomVersion()) {
                             Log("found room %s from %s, but it runs EnderLink %s (we run %s)", PrettyCode(w->code).c_str(),
-                                host.c_str(), ver.empty() ? "<0.1.0" : ver.c_str(), kVersion);
-                            std::string body = Msg("version.mismatch.toast",
-                                                   {ver.empty() ? std::string("@version.old") : "v" + ver,
-                                                    std::string("v") + kVersion});
+                                host.c_str(), ver.empty() ? "<0.1.0" : ver.c_str(), RoomVersion().c_str());
+                            // raw versions: the game formats them (Lang.VersionPair), "" = older than 0.1.0
+                            std::string body = Msg("version.mismatch.toast", {ver, RoomVersion()});
                             std::thread([body] { CallEvent("error", Msg("version.mismatch"), body); }).detach();
                         } else if (!w->resolved) {
                             Log("found room %s: %s - %s", PrettyCode(w->code).c_str(), host.c_str(), motd.c_str());

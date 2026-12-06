@@ -33,7 +33,7 @@ void UpdateLobbyAttributes(const std::string &motd) {
     add("mch", hash);
     add("motd", motd.substr(0, 120));
     add("host", g_name.substr(0, 32));
-    add("ver", kVersion);
+    add("ver", RoomVersion());
     add("pw", g_roomPassword.empty() ? "0" : "1");  // only whether one is needed, never the password
     EOS_Lobby_UpdateLobbyOptions uo{};
     uo.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    EnderLink as a tModLoader mod. Built by ..\..\build.ps1 -Tml, which passes
+      tMLDir - the tModLoader install folder (tModLoader.dll, tMLMod.targets)
+    and fills payload\ (enderlink-bridge.exe, EOSSDK-Win64-Shipping.dll, eos.properties: packed into the .tmod).
+    tMLMod.targets references tModLoader and its libraries, and after the build runs tModLoader's own mod packer
+    (dotnet tModLoader.dll -server -build), which writes EnderLink.tmod into tModLoader's Mods folder.
+  -->
+  <Import Project="$(tMLDir)\tMLMod.targets" />
+
+  <PropertyGroup>
+    <AssemblyName>EnderLink</AssemblyName>
+    <RootNamespace>EnderLink</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);TML</DefineConstants>
+    <!-- the shared files are written for both C# 7.3-era .NET Framework and .NET 8; don't warn about older idioms -->
+    <NoWarn>$(NoWarn);CS0618;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <!-- game-side code shared with the vanilla launcher; Program / Boot / ExitGuard are vanilla-only -->
+  <ItemGroup>
+    <Compile Include="..\..\src\Bridge.cs" Link="Shared\Bridge.cs" />
+    <Compile Include="..\..\src\BridgeState.cs" Link="Shared\BridgeState.cs" />
+    <Compile Include="..\..\src\Lang.cs" Link="Shared\Lang.cs" />
+    <Compile Include="..\..\src\Link.cs" Link="Shared\Link.cs" />
+    <Compile Include="..\..\src\Panel.cs" Link="Shared\Panel.cs" />
+    <Compile Include="..\..\src\Toasts.cs" Link="Shared\Toasts.cs" />
+  </ItemGroup>
+</Project>

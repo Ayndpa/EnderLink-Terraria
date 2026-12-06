@@ -1,32 +1,43 @@
 // The 64-bit bridge process (native/src) and the line protocol to it (see native/src/main.cpp).
 //
-// Terraria is 32-bit and the EOS SDK only ships 64-bit Windows binaries, so EOS runs in enderlink-bridge.exe.
+// Vanilla Terraria is 32-bit and the EOS SDK only ships 64-bit Windows binaries, so EOS runs in enderlink-bridge.exe.
 // All game traffic goes game <-> 127.0.0.1 TCP <-> bridge <-> EOS P2P; only control messages pass through here.
+//
+// The bridge's stdout is read from the main thread (Pump, every tick) with a pending ReadLineAsync, so no thread runs
+// our code. That matters for tModLoader: when a server asks for other mods, tML reloads every mod - this one too -
+// while keeping the connection to the server open, and that connection runs through the bridge. So on such a reload
+// the bridge is handed over to the next copy of this mod (Stash / Adopt): only framework objects are kept (Process,
+// the stdin writer, the stdout reader and its pending read), which do not tie the old mod assembly in memory.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
+using System.Threading.Tasks;
 
 namespace EnderLink
 {
     internal static class Bridge
     {
+        private const string StashKey = "EnderLink.Bridge";
+
         private static Process _proc;
         private static StreamWriter _in;
+        private static StreamReader _out;
+        private static Task<string> _read;
         private static readonly object InLock = new object();
-        private static readonly ConcurrentQueue<string[]> Inbox = new ConcurrentQueue<string[]>();
+        private static readonly Queue<string[]> Inbox = new Queue<string[]>();
         private static IntPtr _job;
+        private static string _lastState;  // the last S message, handed over with the process
 
         public static string Version { get; private set; }  // reported by the bridge itself
         public static bool Exited { get; private set; }
 
         public static void Start(string workDir, IDictionary<string, string> cfg)
         {
+            if (Adopt()) return;
             var psi = new ProcessStartInfo(Path.Combine(workDir, "enderlink-bridge.exe"))
             {
                 UseShellExecute = false,
@@ -39,9 +50,9 @@ namespace EnderLink
             _proc = Process.Start(psi);
             KillWithUs(_proc);
             _in = new StreamWriter(_proc.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+            _out = _proc.StandardOutput;
             foreach (var kv in cfg) Send("cfg " + kv.Key + "=" + kv.Value);
             Send("start");
-            new Thread(ReadLoop) { IsBackground = true, Name = "EnderLink bridge" }.Start();
         }
 
         public static void Send(string line)
@@ -60,17 +71,34 @@ namespace EnderLink
             }
         }
 
-        public static bool TryReceive(out string[] message) => Inbox.TryDequeue(out message);
-
-        private static void ReadLoop()
+        // main thread: everything the bridge has written since the last call
+        public static bool TryReceive(out string[] message)
         {
+            Pump();
+            if (Inbox.Count > 0)
+            {
+                message = Inbox.Dequeue();
+                return true;
+            }
+            message = null;
+            return false;
+        }
+
+        private static void Pump()
+        {
+            if (_out == null || Exited) return;
             try
             {
-                string line;
-                while ((line = _proc.StandardOutput.ReadLine()) != null)
+                while (true)
                 {
+                    if (_read == null) _read = _out.ReadLineAsync();
+                    if (!_read.IsCompleted) return;
+                    string line = _read.IsFaulted || _read.IsCanceled ? null : _read.Result;
+                    _read = null;
+                    if (line == null) break;
                     string[] f = Split(line);
                     if (f[0] == "V" && f.Length > 1) Version = f[1];
+                    if (f[0] == "S") _lastState = f.Length > 1 ? f[1] : "";
                     Inbox.Enqueue(f);
                 }
             }
@@ -106,6 +134,64 @@ namespace EnderLink
             }
             fields.Add(sb.ToString());
             return fields.ToArray();
+        }
+
+        // ---- handing the bridge over across a mod reload (tModLoader)
+        // Keep the running bridge for the next copy of this mod in this process.
+        public static void Stash()
+        {
+            if (_proc == null || Exited) return;
+            AppDomain.CurrentDomain.SetData(StashKey, new object[] { _proc, _in, _out, _read, Version, _lastState, _job });
+            _proc = null;
+            _in = null;
+            _out = null;
+            _read = null;
+        }
+
+        // Take over a stashed bridge of the same version; an older one is stopped (it deletes its room and exits).
+        private static bool Adopt()
+        {
+            if (!(AppDomain.CurrentDomain.GetData(StashKey) is object[] s) || s.Length < 7) return false;
+            AppDomain.CurrentDomain.SetData(StashKey, null);
+            var proc = s[0] as Process;
+            var stdin = s[1] as StreamWriter;
+            string version = s[4] as string;
+            bool alive;
+            try
+            {
+                alive = proc != null && !proc.HasExited;
+            }
+            catch
+            {
+                alive = false;
+            }
+            if (!alive || version != Boot.Version)
+            {
+                try { stdin?.Close(); } catch { }
+                return false;
+            }
+            _proc = proc;
+            _in = stdin;
+            _out = s[2] as StreamReader;
+            _read = s[3] as Task<string>;
+            Version = version;
+            _lastState = s[5] as string;
+            _job = s[6] is IntPtr j ? j : IntPtr.Zero;
+            Inbox.Enqueue(new[] { "V", version });
+            if (_lastState != null) Inbox.Enqueue(new[] { "S", _lastState });
+            Link.Log("took over the running bridge (pid " + proc.Id + ")");
+            return true;
+        }
+
+        // Stop the bridge: with stdin closed it deletes its room and exits.
+        public static void Stop()
+        {
+            lock (InLock)
+            {
+                try { _in?.Close(); } catch { }
+                _in = null;
+                Exited = true;
+            }
         }
 
         // ---- the bridge must not outlive the game, even if the game crashes: a job object that kills it on close

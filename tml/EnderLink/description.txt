@@ -1,0 +1,15 @@
+和朋友联机，不用开服务器、不用端口映射、不用加 Steam 好友。
+Play with friends without running a server, forwarding ports or adding them as Steam friends.
+
+房主：多人模式 → 主机 → 开始游戏（主持并开始游戏），进世界后自动开房，按 Shift+F3 复制房间号发给朋友。
+朋友：在主菜单按 Shift+F3，填房间号，点“加入”。
+能直连就直连，连不上自动走中继（Epic Online Services）。不需要 Epic 账号。
+
+Host: Multiplayer → Host → Start (Host & Play). A room opens once you are in the world; press Shift+F3 to copy the room code.
+Friends: press Shift+F3 in the main menu, enter the room code and click Join.
+Direct connection when possible, otherwise relayed through Epic Online Services. No Epic account needed.
+
+只有用房间号联机的人需要装这个模组（仅客户端），服务器不要求安装。房主和朋友要用同一版本的 EnderLink。
+Only the players who use room codes need this mod (client side); servers don't require it. Everyone needs the same EnderLink version.
+
+目前只支持 Windows。Windows only for now.

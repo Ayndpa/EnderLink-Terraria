@@ -72,6 +72,9 @@ static const uint64_t kEosOutMax = 4u << 20;                   // stop draining 
 // separate from the Minecraft build (same EOS product): different socket, bucket and code hash
 static const char *const kSocketName = "enderlink-t";
 static const char *const kBucket = "enderlink-terraria:1";
+// The version rooms are matched on: kVersion, plus "-tml" for the tModLoader mod (cfg flavor=tml). Vanilla and
+// tModLoader players cannot play together, so their rooms find each other but are refused like another version.
+const std::string &RoomVersion();
 
 // ---------------------------------------------------------------- types
 struct Tunnel {
@@ -105,7 +108,7 @@ struct RemoteWorld {
     double added = 0, lastSeen = 0, nextSearch = 0;
     int misses = 0;
     bool searching = false, resolved = false, autoJoin = false;
-    bool usable() const { return resolved && hostVersion == kVersion; }  // found and same EnderLink version
+    bool usable() const { return resolved && hostVersion == RoomVersion(); }  // found, same EnderLink version + game
     std::atomic<bool> closed{false};
 };
 

@@ -24,6 +24,8 @@ namespace EnderLink
             "status.bridge.version", "联机组件版本不对：{0}（应为 {1}）",
             "footer", "EnderLink v{0} · Shift+F3 打开/关闭",
             "version.old", "旧版",
+            "flavor.tml", "（tModLoader）",
+            "flavor.vanilla", "（原版）",
             "route.direct", "直连",
             "route.relay", "中继",
             "route.unknown", "未知",
@@ -142,6 +144,8 @@ namespace EnderLink
             "status.bridge.version", "Wrong network helper version: {0} (expected {1})",
             "footer", "EnderLink v{0} · Shift+F3: show / hide",
             "version.old", "pre-0.1.0",
+            "flavor.tml", " (tModLoader)",
+            "flavor.vanilla", " (vanilla)",
             "route.direct", "Direct",
             "route.relay", "Relay",
             "route.unknown", "Unknown",
@@ -273,7 +277,27 @@ namespace EnderLink
             string[] parts = m.Substring(1).Split('\x1f');
             var args = new object[parts.Length - 1];
             for (int i = 1; i < parts.Length; i++) args[i - 1] = parts[i].StartsWith("@") ? Msg(parts[i]) : parts[i];
+            if (parts[0] == "version.mismatch.toast" && args.Length == 2)
+            {
+                VersionPair(args[0] as string, args[1] as string, out string host, out string mine);
+                return T(parts[0], host, mine);
+            }
             return T(parts[0], args);
+        }
+
+        // Room versions as the bridge compares them: "0.1.0" (vanilla) or "0.1.0-tml" (tModLoader); "" = older than
+        // 0.1.0. Shown as "v0.1.0", with the game named only when the two differ in it.
+        public static void VersionPair(string host, string mine, out string hostText, out string mineText)
+        {
+            bool hostTml = (host ?? "").EndsWith("-tml"), mineTml = (mine ?? "").EndsWith("-tml");
+            string Show(string v, bool tml)
+            {
+                if (string.IsNullOrEmpty(v)) return T("version.old");
+                string s = "v" + (tml ? v.Substring(0, v.Length - 4) : v);
+                return hostTml != mineTml ? s + T(tml ? "flavor.tml" : "flavor.vanilla") : s;
+            }
+            hostText = Show(host, hostTml);
+            mineText = Show(mine, mineTml);
         }
 
         private static Dictionary<string, string> Build(string[] kv)

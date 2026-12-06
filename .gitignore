@@ -22,3 +22,8 @@ src/obj/
 *.user
 Thumbs.db
 .claude/settings.local.json
+
+# ---- tModLoader mod: build.ps1 fills payload/ (bridge, EOS SDK, credentials)
+tml/EnderLink/payload/
+tml/EnderLink/bin/
+tml/EnderLink/obj/
