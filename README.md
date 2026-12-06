@@ -14,7 +14,7 @@
 |---|---|
 | `EnderLink.Terraria.exe` | 联机本体，房主和朋友用的是同一个文件 |
 
-Minecraft Java 版在另一个仓库：[Ayndpa/EnderLink](https://github.com/Ayndpa/EnderLink)。
+Minecraft Java 版和 Sunrise 版在另一个仓库：[Ayndpa/EnderLink](https://github.com/Ayndpa/EnderLink)（Sunrise 版在 [`sunrise` 分支](https://github.com/Ayndpa/EnderLink/tree/sunrise)）。
 
 ## 启动
 
